@@ -171,7 +171,7 @@ namespace MeltySynth
                 }
 
                 var format = reader.ReadInt16BigEndian();
-                if (!(format == 0 || format == 1))
+                if (!(format == 0 || format == 1 || format == 2))
                 {
                     throw new NotSupportedException($"The format {format} is not supported.");
                 }
@@ -410,7 +410,7 @@ namespace MeltySynth
 
 
 
-        internal struct Message
+        public struct Message
         {
             private byte channel;
             private byte command;
@@ -520,7 +520,7 @@ namespace MeltySynth
                 }
             }
 
-            public MessageType Type
+            internal MessageType Type
             {
                 get
                 {

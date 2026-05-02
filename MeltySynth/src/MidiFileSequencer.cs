@@ -24,6 +24,7 @@ namespace MeltySynth
         private TimeSpan currentTime;
         private int msgIndex;
         private int loopIndex;
+        private int lastNormalMsgIndex;
 
         private MessageHook? onSendMessage;
 
@@ -63,8 +64,84 @@ namespace MeltySynth
             currentTime = TimeSpan.Zero;
             msgIndex = 0;
             loopIndex = 0;
+            lastNormalMsgIndex = FindLastNormalMsgIndex(midiFile);
 
             synthesizer.Reset();
+        }
+
+        /// <summary>
+        /// Plays the MIDI file without resetting the synthesizer.
+        /// </summary>
+        /// <param name="midiFile">The MIDI file to be played.</param>
+        /// <param name="loop">If <c>true</c>, the MIDI file loops after reaching the end.</param>
+        /// <remarks>
+        /// Unlike <see cref="Play(MidiFile, bool)"/>, this method does not reset the synthesizer.
+        /// Any currently releasing voices will continue their release phase while the new file begins.
+        /// The caller should call <see cref="Synthesizer.NoteOffAll(bool)"/> before this method if desired.
+        /// </remarks>
+        public void PlayWithoutReset(MidiFile midiFile, bool loop)
+        {
+            if (midiFile == null)
+            {
+                throw new ArgumentNullException(nameof(midiFile));
+            }
+
+            this.midiFile = midiFile;
+            this.loop = loop;
+
+            blockWrote = synthesizer.BlockSize;
+
+            currentTime = TimeSpan.Zero;
+            msgIndex = 0;
+            loopIndex = 0;
+            lastNormalMsgIndex = FindLastNormalMsgIndex(midiFile);
+        }
+
+        private static int FindLastNormalMsgIndex(MidiFile midiFile)
+        {
+            int last = -1;
+            for (int i = 0; i < midiFile.Messages.Length; i++)
+            {
+                if (midiFile.Messages[i].Type == MidiFile.MessageType.Normal)
+                    last = i;
+            }
+            return last;
+        }
+
+        /// <summary>
+        /// Fast-forwards through setup events (program change, controller change, etc.)
+        /// dispatching them to the synthesizer without advancing audio time.
+        /// Stops at the first note-on event. Call after <see cref="Play"/> or
+        /// <see cref="PlayWithoutReset"/> to eliminate leading silence from instrument setup.
+        /// </summary>
+        public void ProcessSetupEvents()
+        {
+            if (midiFile == null) return;
+
+            while (msgIndex < midiFile.Messages.Length)
+            {
+                var msg = midiFile.Messages[msgIndex];
+                if (msg.Type != MidiFile.MessageType.Normal)
+                {
+                    // Skip non-normal messages (tempo, loop markers, etc.)
+                    msgIndex++;
+                    continue;
+                }
+
+                int status = msg.Command & 0xF0;
+
+                // Stop at the first Note-On with velocity > 0
+                if (status == 0x90 && msg.Data2 > 0)
+                {
+                    // Set currentTime to this event's time so Render() picks it up immediately
+                    currentTime = midiFile.Times[msgIndex];
+                    break;
+                }
+
+                // Dispatch setup events (program change, CC, pitch bend, note-off) to the synth
+                synthesizer.ProcessMidiMessage(msg.Channel, msg.Command, msg.Data1, msg.Data2);
+                msgIndex++;
+            }
         }
 
         /// <summary>
@@ -192,6 +269,29 @@ namespace MeltySynth
                 else
                 {
                     return msgIndex == midiFile.Messages.Length;
+                }
+            }
+        }
+
+        /// <summary>
+        /// Gets a value that indicates whether all Normal MIDI messages have been dispatched.
+        /// </summary>
+        /// <remarks>
+        /// Unlike <see cref="EndOfSequence"/>, this becomes true as soon as all note/controller
+        /// messages are dispatched, without waiting for trailing EndOfTrack markers.
+        /// Use this for gapless chaining to avoid silence between tracks.
+        /// </remarks>
+        public bool EndOfContent
+        {
+            get
+            {
+                if (midiFile == null)
+                {
+                    return true;
+                }
+                else
+                {
+                    return msgIndex > lastNormalMsgIndex;
                 }
             }
         }

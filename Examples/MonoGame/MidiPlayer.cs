@@ -56,5 +56,7 @@ public class MidiPlayer : IDisposable
         }
     }
 
+    public bool EndOfSequence => sequencer.EndOfSequence;
+
     public SoundState State => dynamicSound.State;
 }
