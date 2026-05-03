@@ -163,13 +163,18 @@ public class Game1 : Game
         var group = new MusicStateGroup(state, label, color);
         for (int i = from; i <= to; i++)
         {
-            var path = $"Content/Music/{prefix}-{i:D2}.mid";
+            var path = Path.Combine(AppContext.BaseDirectory, "Content", "Music", $"{prefix}-{i:D2}.mid");
             if (File.Exists(path))
             {
                 var track = dynamicPlayer.AddTrack($"{prefix}-{i:D2}", new MidiFile(path), loop: false);
                 group.Segments.Add(track);
             }
+            else
+            {
+                Console.Error.WriteLine($"[LoadMusic] MISSING: {path} (cwd={Directory.GetCurrentDirectory()})");
+            }
         }
+        Console.Error.WriteLine($"[LoadMusic] {prefix}: loaded {group.Segments.Count} segments");
         musicGroups[state] = group;
     }
 
@@ -178,22 +183,31 @@ public class Game1 : Game
         LoadMusicGroup(state, prefix, label, color, from, to);
         var group = musicGroups[state];
 
-        var inPath = $"Content/Music/{prefix}-IN.mid";
+        var inPath = Path.Combine(AppContext.BaseDirectory, "Content", "Music", $"{prefix}-IN.mid");
         if (File.Exists(inPath))
             group.BridgeIn = dynamicPlayer.AddTrack($"{prefix}-IN", new MidiFile(inPath), loop: false);
 
-        var outPath = $"Content/Music/{prefix}-OUT.mid";
+        var outPath = Path.Combine(AppContext.BaseDirectory, "Content", "Music", $"{prefix}-OUT.mid");
         if (File.Exists(outPath))
             group.BridgeOut = dynamicPlayer.AddTrack($"{prefix}-OUT", new MidiFile(outPath), loop: false);
     }
 
     void TransitionToState(GameMusicState newState, bool force = false)
     {
+        Console.Error.WriteLine($"[Transition] {currentState} → {newState}, force={force}, inSpecial={inSpecialState}, isPlaying={dynamicPlayer.IsPlaying}");
+
         if (newState == currentState && !inSpecialState && !force)
+        {
+            Console.Error.WriteLine($"[Transition] SKIPPED (same state)");
             return;
+        }
 
         var group = musicGroups[newState];
-        if (group.Segments.Count == 0) return;
+        if (group.Segments.Count == 0)
+        {
+            Console.Error.WriteLine($"[Transition] SKIPPED (no segments for {newState})");
+            return;
+        }
 
         // Remember previous state for returning from special states
         if (newState == GameMusicState.Trooper || newState == GameMusicState.Failing)
@@ -216,20 +230,30 @@ public class Game1 : Game
         {
             // Nothing playing — cold start, play immediately
             if (group.BridgeIn != null && inSpecialState)
+            {
+                Console.Error.WriteLine($"[Transition] COLD START with bridge-in: {group.BridgeIn.Name}");
                 dynamicPlayer.Play(group.BridgeIn);
+            }
             else
-                dynamicPlayer.Play(group.Segments[random.Next(group.Segments.Count)]);
+            {
+                var first = group.Segments[random.Next(group.Segments.Count)];
+                Console.Error.WriteLine($"[Transition] COLD START: Play({first.Name})");
+                dynamicPlayer.Play(first);
+            }
         }
         else
         {
             // Something is playing — queue the new state so it chains after the current segment finishes
             if (group.BridgeIn != null && inSpecialState)
             {
+                Console.Error.WriteLine($"[Transition] QUEUE bridge-in: {group.BridgeIn.Name}");
                 dynamicPlayer.QueueNext(group.BridgeIn);
             }
             else
             {
-                dynamicPlayer.QueueNext(group.Segments[random.Next(group.Segments.Count)]);
+                var next = group.Segments[random.Next(group.Segments.Count)];
+                Console.Error.WriteLine($"[Transition] QUEUE: {next.Name}");
+                dynamicPlayer.QueueNext(next);
             }
         }
     }
